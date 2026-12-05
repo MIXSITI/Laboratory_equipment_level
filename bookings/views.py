@@ -38,7 +38,6 @@ class BookingListView(LoginRequiredMixin, DataMixin, ListView):
 
         booking_date = None
         room_id = None
-        role = ""
         status_param = Booking.Status.ACTIVE
         search = ""
         sort = "date"
@@ -49,7 +48,6 @@ class BookingListView(LoginRequiredMixin, DataMixin, ListView):
                 booking_date = self.filter_form.cleaned_data.get("date")
                 selected_room = self.filter_form.cleaned_data.get("room")
                 room_id = selected_room.pk if selected_room else None
-                role = self.filter_form.cleaned_data.get("role") or ""
                 status_param = (
                     self.filter_form.cleaned_data.get("status")
                     or Booking.Status.ACTIVE
@@ -79,12 +77,9 @@ class BookingListView(LoginRequiredMixin, DataMixin, ListView):
                 bookings_data = bookings_data.for_date(booking_date)
             if room_id:
                 bookings_data = bookings_data.filter(room_id=room_id)
-            if role:
-                bookings_data = bookings_data.filter(user__role=role)
             if search:
                 bookings_data = bookings_data.filter(
                     Q(room__name__icontains=search)
-                    | Q(user__name__icontains=search)
                 )
 
         bookings_data = bookings_data.annotate(

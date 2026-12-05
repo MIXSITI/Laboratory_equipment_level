@@ -48,13 +48,6 @@
             {% endfor %}
         </div>
         <div class="col-md-4 filter-field">
-            {{ form.role.label_tag }}
-            {{ form.role }}
-            {% for err in form.role.errors %}
-                <div class="form-error">{{ err }}</div>
-            {% endfor %}
-        </div>
-        <div class="col-md-4 filter-field">
             {{ form.sort.label_tag }}
             {{ form.sort }}
             {% for err in form.sort.errors %}

@@ -4,7 +4,6 @@ from django.utils import timezone
 
 from bookings.models import Booking
 from rooms.models import Room
-from users.models import User
 
 
 def validate_positive_duration(value):
@@ -21,11 +20,11 @@ def validate_positive_duration(value):
 class BookingFilterForm(forms.Form):
     search = forms.CharField(
         required=False,
-        label="Поиск (прибор или пользователь)",
+        label="Поиск по помещению / прибору",
         widget=forms.TextInput(
             attrs={
                 "class": "form-control",
-                "placeholder": "Например: Спектрофотометр или Иванов",
+                "placeholder": "Например: Спектрофотометр",
             }
         ),
     )
@@ -58,17 +57,6 @@ class BookingFilterForm(forms.Form):
         required=False,
         label="Помещение / прибор",
         empty_label="Все помещения",
-        widget=forms.Select(
-            attrs={"class": "form-select"},
-        ),
-    )
-    role = forms.ChoiceField(
-        required=False,
-        label="Роль пользователя",
-        choices=[
-            ("", "Все роли"),
-            *User.ROLE_CHOICES,
-        ],
         widget=forms.Select(
             attrs={"class": "form-select"},
         ),

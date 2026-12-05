@@ -16,14 +16,6 @@ class LoginForm(AuthenticationForm):
 
 
 class CustomUserCreationForm(UserCreationForm):
-    username = forms.CharField(
-        max_length=150,
-        label="Логин",
-    )
-    name = forms.CharField(
-        max_length=150,
-        label="Имя для отображения",
-    )
     email = forms.EmailField(
         required=True,
         label="Электронная почта",
@@ -37,12 +29,41 @@ class CustomUserCreationForm(UserCreationForm):
         "password2",
     ]
 
-    class Meta:
+    class Meta(UserCreationForm.Meta):
         model = User
         fields = ("username", "name", "email")
+        labels = {
+            "username": "Логин",
+            "name": "Имя для отображения",
+            "email": "Электронная почта",
+        }
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip()
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError(
+                "Этот адрес электронной почты уже используется."
+            )
+        return email
+
+    def clean(self):
+        cleaned_data = super().clean()
+        username = cleaned_data.get("username")
+        password2 = cleaned_data.get("password2")
+        if username and password2 and username.lower() == password2.lower():
+            self.add_error(
+                "password2",
+                "Пароль не должен совпадать с именем пользователя.",
+            )
+        return cleaned_data
 
 
 class UserProfileForm(forms.ModelForm):
+    email = forms.EmailField(
+        required=True,
+        label="Электронная почта",
+    )
+
     class Meta:
         model = User
         fields = ("name", "email")
@@ -50,3 +71,15 @@ class UserProfileForm(forms.ModelForm):
             "name": "Имя для отображения",
             "email": "Электронная почта",
         }
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip()
+        if (
+            User.objects.filter(email__iexact=email)
+            .exclude(pk=self.instance.pk)
+            .exists()
+        ):
+            raise forms.ValidationError(
+                "Этот адрес электронной почты уже используется."
+            )
+        return email

@@ -76,7 +76,7 @@ Roomly – сквозное учебное веб-приложение для у
 - `/admin/` – административная панель Django.
 
 ## 5.1. Формы Django, CBV, примесь `DataMixin` и пользователи (ПР11–ПР14)
-- **`BookingFilterForm` (`bookings/forms.py`)** – форма фильтрации списка бронирований на базе `forms.Form` (GET-параметры `search`, `date`, `status`, `room`, `role`, `sort`).
+- **`BookingFilterForm` (`bookings/forms.py`)** – форма фильтрации списка бронирований на базе `forms.Form` (GET-параметры `search`, `date`, `status`, `room`, `sort`).
 - **`BookingForm` (`bookings/forms.py`)** – `ModelForm` для создания и редактирования заявок на базе `Booking` с явным списком `fields = ["room", "booking_date", "duration_hours", "notes"]` (поле `user` исключено из формы и назначается на сервере), виджетами Bootstrap (`DateInput(type="date")`, `Textarea`, `Select`, `NumberInput`), подсказками `help_texts`, валидатором `validate_positive_duration`, проверкой `clean_booking_date()` и межполевой проверкой `clean()`; служебные поля `status`, `user` и `cost` задаются на сервере.
 - **`RoomForm` (`rooms/forms.py`)** – `ModelForm` для модели `Room` с валидатором-классом `MinimumCapacityValidator`, очисткой названия `clean_name()`, проверкой ставки `clean_hourly_rate()` и загрузкой фотографий `ImageField` в `MEDIA_ROOT/rooms/`.
 - **`DataMixin` (`roomly/utils.py`)** – примесь для унификации заголовков страниц (`title_page`, `get_mixin_context()`), пагинации по умолчанию (`paginate_by = 5`) и дополнительного контекста (`extra_context`) в `BookingListView`, `BookingDetailView`, `BookingCreateView`, `BookingUpdateView` и `RoomDetailView`; подключается первой в списке наследования для корректного MRO.

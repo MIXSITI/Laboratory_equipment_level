@@ -122,6 +122,53 @@ class UsersAuthProfilePasswordTests(TestCase):
         self.assertEqual(bad_email_res.status_code, 200)
         self.assertTrue(bad_email_res.context["form"].errors.get("email"))
 
+        bad_username_res = self.client.post(
+            reg_url,
+            {
+                "username": "bad user!",
+                "name": "Новый Студент",
+                "email": "new@example.com",
+                "password1": "StrongPass123!",
+                "password2": "StrongPass123!",
+            },
+        )
+        self.assertEqual(bad_username_res.status_code, 200)
+        self.assertTrue(
+            bad_username_res.context["form"].errors.get("username")
+        )
+
+        dup_email_res = self.client.post(
+            reg_url,
+            {
+                "username": "new_student",
+                "name": "Новый Студент",
+                "email": "ALEX@example.com",
+                "password1": "StrongPass123!",
+                "password2": "StrongPass123!",
+            },
+        )
+        self.assertEqual(dup_email_res.status_code, 200)
+        self.assertContains(
+            dup_email_res,
+            "Этот адрес электронной почты уже используется.",
+        )
+
+        same_pass_res = self.client.post(
+            reg_url,
+            {
+                "username": "new_student",
+                "name": "Новый Студент",
+                "email": "new@example.com",
+                "password1": "new_student",
+                "password2": "new_student",
+            },
+        )
+        self.assertEqual(same_pass_res.status_code, 200)
+        self.assertContains(
+            same_pass_res,
+            "Пароль не должен совпадать с именем пользователя.",
+        )
+
         ok_res = self.client.post(
             reg_url,
             {
@@ -195,6 +242,29 @@ class UsersAuthProfilePasswordTests(TestCase):
         self.assertEqual(get_res.status_code, 200)
         self.assertContains(get_res, 'value="alex_user"')
         self.assertContains(get_res, "readonly")
+
+        empty_email_res = self.client.post(
+            profile_url,
+            {
+                "name": "Алексей Тестовый",
+                "email": "",
+            },
+        )
+        self.assertEqual(empty_email_res.status_code, 200)
+        self.assertTrue(empty_email_res.context["form"].errors.get("email"))
+
+        dup_email_res = self.client.post(
+            profile_url,
+            {
+                "name": "Алексей Тестовый",
+                "email": "MARIA@example.com",
+            },
+        )
+        self.assertEqual(dup_email_res.status_code, 200)
+        self.assertContains(
+            dup_email_res,
+            "Этот адрес электронной почты уже используется.",
+        )
 
         post_res = self.client.post(
             profile_url,

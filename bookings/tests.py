@@ -274,6 +274,7 @@ class BookingFormsTests(TestCase):
         unbound = BookingFilterForm(None)
         self.assertFalse(unbound.is_bound)
         self.assertNotIn("user", unbound.fields)
+        self.assertNotIn("role", unbound.fields)
         sort_keys = [choice[0] for choice in unbound.fields["sort"].choices]
         self.assertNotIn("user", sort_keys)
 
