@@ -43,7 +43,7 @@
             <strong>Статус:</strong>
             {% include "bookings/includes/booking_status.html" %}
         </p>
-        {% if booking.status == "active" %}
+        {% if booking.status == "active" and booking.user == request.user %}
         <div class="d-flex flex-wrap gap-2 mt-3">
             <a
                 href="{% url 'bookings:booking_update' booking.id %}"

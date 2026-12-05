@@ -66,6 +66,8 @@ class Room(models.Model):
         verbose_name="Изображение",
     )
 
+    objects = models.Manager()
+
     def _build_slug(self, base_slug: str) -> str:
         suffix = f"-{self.pk}"
         max_len = self._meta.get_field("slug").max_length

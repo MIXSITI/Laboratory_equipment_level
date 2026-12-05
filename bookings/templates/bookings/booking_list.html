@@ -13,7 +13,6 @@
 <p>
     Всего активных бронирований по выбранным условиям: {{ total_bookings }}
 </p>
-
 {% if error %}
 <div class="alert alert-danger mb-3">{{ error }}</div>
 {% endif %}
@@ -41,28 +40,21 @@
                 <div class="form-error">{{ err }}</div>
             {% endfor %}
         </div>
-        <div class="col-md-3 filter-field">
+        <div class="col-md-4 filter-field">
             {{ form.room.label_tag }}
             {{ form.room }}
             {% for err in form.room.errors %}
                 <div class="form-error">{{ err }}</div>
             {% endfor %}
         </div>
-        <div class="col-md-3 filter-field">
-            {{ form.user.label_tag }}
-            {{ form.user }}
-            {% for err in form.user.errors %}
-                <div class="form-error">{{ err }}</div>
-            {% endfor %}
-        </div>
-        <div class="col-md-3 filter-field">
+        <div class="col-md-4 filter-field">
             {{ form.role.label_tag }}
             {{ form.role }}
             {% for err in form.role.errors %}
                 <div class="form-error">{{ err }}</div>
             {% endfor %}
         </div>
-        <div class="col-md-3 filter-field">
+        <div class="col-md-4 filter-field">
             {{ form.sort.label_tag }}
             {{ form.sort }}
             {% for err in form.sort.errors %}
@@ -89,7 +81,7 @@
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
             {% include "bookings/includes/booking_status.html" %}
-            {% if booking.status == "active" %}
+            {% if booking.status == "active" and booking.user_id == request.user.id %}
                 <a
                     href="{% url 'bookings:booking_update' booking.id %}"
                     class="btn btn-warning btn-sm"

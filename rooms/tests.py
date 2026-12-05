@@ -48,8 +48,10 @@ class RoomsViewsTests(TestCase):
             required_level=2,
             hourly_rate=610.0,
         )
-        cls.user = User.objects.create(
+        cls.user = User.objects.create_user(
             pk=1,
+            username="ivanov",
+            password="StudentPassword123!",
             name="Иванов Алексей Сергеевич",
             email="ivanov@edu.mirea.ru",
             role="студент",

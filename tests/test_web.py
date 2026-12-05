@@ -119,6 +119,13 @@ def test_available_rooms_view():
 @override_settings(DEBUG=False)
 def test_bookings_views():
     client = Client()
+    anon_response = client.get("/bookings/")
+    assert anon_response.status_code == 302
+    assert "/users/login/" in anon_response.url
+
+    user = User.objects.get(pk=1)
+    client.force_login(user)
+
     response = client.get("/bookings/")
     assert response.status_code == 200
     body = response.content.decode("utf-8")
@@ -131,6 +138,9 @@ def test_bookings_views():
     detail_body = response_detail.content.decode("utf-8")
     assert "Бронирование №1" in detail_body
     assert "<title>Бронирование № 1 – Roomly</title>" in detail_body
+
+    foreign_detail = client.get("/bookings/3/")
+    assert foreign_detail.status_code == 404
 
     response_404 = client.get("/bookings/999/")
     assert response_404.status_code == 404
@@ -151,20 +161,35 @@ def test_statistics_view():
 
 def test_bookings_filter_sort_related_and_pagination():
     client = Client()
+    user = User.objects.get(pk=1)
+    room_1 = Room.objects.get(pk=1)
+    future = timezone.localdate() + timedelta(days=20)
+    Booking.objects.create(
+        room=room_1,
+        user=user,
+        booking_date=future,
+        duration_hours=1.0,
+        cost=1200.0,
+        status=Booking.Status.ACTIVE,
+    )
+    Booking.objects.create(
+        room=room_1,
+        user=user,
+        booking_date=future + timedelta(days=1),
+        duration_hours=1.0,
+        cost=1200.0,
+        status=Booking.Status.ACTIVE,
+    )
+    client.force_login(user)
 
     res_sort = client.get("/bookings/?sort=room")
     assert res_sort.status_code == 200
 
-    res_role = client.get("/bookings/?role=сотрудник")
-    body_role = res_role.content.decode("utf-8")
-    assert res_role.status_code == 200
-    assert "Бронирование №3:" in body_role
-    assert "Бронирование №1:" not in body_role
-
-    res_search = client.get("/bookings/?search=микроскоп")
+    res_search = client.get("/bookings/?search=Спектрофотометр")
     body_search = res_search.content.decode("utf-8")
     assert res_search.status_code == 200
-    assert "Сканирующий электронный микроскоп" in body_search
+    assert "Спектрофотометр UV-1800" in body_search
+    assert "Бронирование №3:" not in body_search
 
     res_paged = client.get("/bookings/?room=1&sort=date")
     body_paged = res_paged.content.decode("utf-8")
@@ -199,7 +224,8 @@ def test_pr11_booking_and_room_forms_workflow(tmp_path, settings):
     auth_user_model = get_user_model()
     auth_user = auth_user_model.objects.create_user(
         username="ivanov_web",
-        email="ivanov@edu.mirea.ru",
+        email="ivanov_web@edu.mirea.ru",
+        name="Иванов Web",
         password="WebPassword123!",
     )
     client.force_login(auth_user)
@@ -218,7 +244,7 @@ def test_pr11_booking_and_room_forms_workflow(tmp_path, settings):
     assert create_booking_res.status_code == 200
     created = Booking.objects.get(booking_date=future_date, room_id=1)
     assert created.cost == 2400.0
-    assert created.user == User.objects.get(pk=1)
+    assert created.user == auth_user
 
     cancel_res = client.post(
         f"/bookings/{created.pk}/cancel/",

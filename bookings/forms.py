@@ -62,15 +62,6 @@ class BookingFilterForm(forms.Form):
             attrs={"class": "form-select"},
         ),
     )
-    user = forms.ModelChoiceField(
-        queryset=User.objects.order_by("name"),
-        required=False,
-        label="Пользователь",
-        empty_label="Все пользователи",
-        widget=forms.Select(
-            attrs={"class": "form-select"},
-        ),
-    )
     role = forms.ChoiceField(
         required=False,
         label="Роль пользователя",
@@ -88,7 +79,6 @@ class BookingFilterForm(forms.Form):
         choices=[
             ("date", "По дате"),
             ("room", "По помещению / прибору"),
-            ("user", "По пользователю"),
             ("cost", "По стоимости (по убыванию)"),
         ],
         widget=forms.Select(

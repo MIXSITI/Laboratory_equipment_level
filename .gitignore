@@ -64,3 +64,6 @@ db.sqlite3
 
 # Media
 media/
+
+# Sent emails
+sent_emails/

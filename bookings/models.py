@@ -1,8 +1,8 @@
+from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 
 from rooms.models import Room
-from users.models import User
 
 
 class BookingQuerySet(models.QuerySet):
@@ -36,7 +36,7 @@ class Booking(models.Model):
         verbose_name="Помещение / оборудование",
     )
     user = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="bookings",
         verbose_name="Пользователь",
@@ -79,3 +79,6 @@ class Booking(models.Model):
         ordering = ["booking_date", "pk"]
         verbose_name = "Бронирование"
         verbose_name_plural = "Бронирования"
+        permissions = [
+            ("cancel_booking", "Может отменять любые бронирования"),
+        ]

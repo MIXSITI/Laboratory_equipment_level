@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import ProtectedError
@@ -25,8 +26,10 @@ class BookingsViewsTests(TestCase):
             capacity=30,
             hourly_rate=1200.0,
         )
-        cls.user = User.objects.create(
+        cls.user = User.objects.create_user(
             pk=1,
+            username="ivanov",
+            password="StudentPassword123!",
             name="Иванов Алексей Сергеевич",
             email="ivanov@edu.mirea.ru",
             role="студент",
@@ -73,6 +76,7 @@ class BookingsViewsTests(TestCase):
         )
 
     def test_bookings_list_view_and_pagination(self):
+        self.client.force_login(self.user)
         response = self.client.get("/bookings/?room=1&sort=date")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Список бронирований")
@@ -95,6 +99,7 @@ class BookingsViewsTests(TestCase):
         self.assertEqual(res_invalid_page.status_code, 404)
 
     def test_booking_detail_view_existing(self):
+        self.client.force_login(self.user)
         response = self.client.get("/bookings/1/")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Бронирование №1")
@@ -107,6 +112,7 @@ class BookingsViewsTests(TestCase):
 
     @override_settings(DEBUG=False)
     def test_booking_detail_view_not_found(self):
+        self.client.force_login(self.user)
         response = self.client.get("/bookings/999/")
         self.assertEqual(response.status_code, 404)
         self.assertContains(
@@ -130,6 +136,7 @@ class BookingsViewsTests(TestCase):
         admin_user = auth_user_model.objects.create_superuser(
             username="test_admin",
             email="admin@example.com",
+            name="Тест Админ",
             password="StrongPassword123!",
         )
         self.client.force_login(admin_user)
@@ -191,6 +198,7 @@ class BookingsViewsTests(TestCase):
         operator_user = auth_user_model.objects.create_user(
             username="roomly_operator",
             email="operator@example.com",
+            name="Оператор",
             password="OperatorPassword123!",
             is_staff=True,
             is_superuser=False,
@@ -245,24 +253,31 @@ class BookingFormsTests(TestCase):
             under_maintenance=True,
             hourly_rate=600.0,
         )
-        cls.user = User.objects.create(
-            name="Иванов Алексей Сергеевич",
+        cls.user = User.objects.create_user(
+            username="ivanov_student",
             email="ivanov@edu.mirea.ru",
+            name="Иванов Алексей Сергеевич",
+            password="StudentPassword123!",
             role=User.ROLE_STUDENT,
             access_level=2,
             briefing_passed=True,
         )
-        auth_user_model = get_user_model()
-        cls.auth_user = auth_user_model.objects.create_user(
-            username="ivanov_student",
-            email="ivanov@edu.mirea.ru",
-            password="StudentPassword123!",
+        cls.other_user = User.objects.create_user(
+            username="other_student",
+            email="other@edu.mirea.ru",
+            name="Другой Пользователь",
+            password="OtherPassword123!",
+            role=User.ROLE_STAFF,
         )
 
     def test_booking_filter_form_validation(self):
         unbound = BookingFilterForm(None)
         self.assertFalse(unbound.is_bound)
+        self.assertNotIn("user", unbound.fields)
+        sort_keys = [choice[0] for choice in unbound.fields["sort"].choices]
+        self.assertNotIn("user", sort_keys)
 
+        self.client.force_login(self.user)
         invalid_room_res = self.client.get("/bookings/?room=999999")
         self.assertEqual(invalid_room_res.status_code, 200)
         self.assertContains(
@@ -284,7 +299,30 @@ class BookingFormsTests(TestCase):
     def test_booking_create_get_initial_and_post_success(self):
         self.assertNotIn("user", BookingForm.Meta.fields)
         today = timezone.localdate()
-        get_res = self.client.get(reverse("bookings:booking_create"))
+        create_url = reverse("bookings:booking_create")
+
+        anon_get = self.client.get(create_url)
+        self.assertRedirects(
+            anon_get,
+            f"{reverse('users:login')}?next={create_url}",
+        )
+
+        anon_res = self.client.post(
+            create_url,
+            {
+                "room": self.room.pk,
+                "booking_date": (today + timedelta(days=2)).isoformat(),
+                "duration_hours": "2.5",
+                "notes": "Без авторизации",
+            },
+        )
+        self.assertRedirects(
+            anon_res,
+            f"{reverse('users:login')}?next={create_url}",
+        )
+
+        self.client.force_login(self.user)
+        get_res = self.client.get(create_url)
         self.assertEqual(get_res.status_code, 200)
         self.assertContains(get_res, "csrfmiddlewaretoken")
         self.assertContains(
@@ -297,29 +335,14 @@ class BookingFormsTests(TestCase):
             today,
         )
 
-        anon_res = self.client.post(
-            reverse("bookings:booking_create"),
-            {
-                "room": self.room.pk,
-                "booking_date": (today + timedelta(days=2)).isoformat(),
-                "duration_hours": "2.5",
-                "notes": "Без авторизации",
-            },
-        )
-        self.assertEqual(anon_res.status_code, 200)
-        self.assertContains(
-            anon_res,
-            "Для создания бронирования необходимо войти в систему.",
-        )
-
-        self.client.force_login(self.auth_user)
         post_res = self.client.post(
-            reverse("bookings:booking_create"),
+            create_url,
             {
                 "room": self.room.pk,
                 "booking_date": (today + timedelta(days=2)).isoformat(),
                 "duration_hours": "2.5",
                 "notes": "Измерение спектров",
+                "user": self.other_user.pk,
             },
         )
         self.assertRedirects(post_res, reverse("bookings:bookings"))
@@ -330,7 +353,7 @@ class BookingFormsTests(TestCase):
         self.assertEqual(booking.notes, "Измерение спектров")
 
     def test_booking_create_validation_and_availability(self):
-        self.client.force_login(self.auth_user)
+        self.client.force_login(self.user)
         today = timezone.localdate()
         future_date = today + timedelta(days=3)
 
@@ -417,6 +440,7 @@ class BookingFormsTests(TestCase):
         self.assertEqual(Booking.objects.active().count(), 2)
 
     def test_booking_update_and_cancel(self):
+        self.client.force_login(self.user)
         today = timezone.localdate()
         date_1 = today + timedelta(days=5)
         date_2 = today + timedelta(days=6)
@@ -503,6 +527,100 @@ class BookingFormsTests(TestCase):
         cancelled_edit = self.client.get(edit_url)
         self.assertEqual(cancelled_edit.status_code, 404)
 
+    def test_access_control_between_two_users(self):
+        today = timezone.localdate()
+        booking_a1 = Booking.objects.create(
+            room=self.room,
+            user=self.user,
+            booking_date=today + timedelta(days=7),
+            duration_hours=1.0,
+            cost=1200.0,
+            status=Booking.Status.ACTIVE,
+        )
+        booking_a2 = Booking.objects.create(
+            room=self.other_room,
+            user=self.user,
+            booking_date=today + timedelta(days=8),
+            duration_hours=2.0,
+            cost=1600.0,
+            status=Booking.Status.ACTIVE,
+        )
+        booking_b = Booking.objects.create(
+            room=self.room,
+            user=self.other_user,
+            booking_date=today + timedelta(days=9),
+            duration_hours=1.5,
+            cost=1800.0,
+            status=Booking.Status.ACTIVE,
+        )
+
+        for protected_url in (
+            reverse("bookings:bookings"),
+            reverse("bookings:detail", args=[booking_b.pk]),
+            reverse("bookings:booking_create"),
+            reverse("bookings:booking_update", args=[booking_b.pk]),
+        ):
+            anon_res = self.client.get(protected_url)
+            self.assertRedirects(
+                anon_res,
+                f"{reverse('users:login')}?next={protected_url}",
+            )
+
+        anon_cancel = self.client.post(
+            reverse("bookings:booking_cancel", args=[booking_b.pk])
+        )
+        self.assertRedirects(
+            anon_cancel,
+            f"{reverse('users:login')}?next="
+            f"{reverse('bookings:booking_cancel', args=[booking_b.pk])}",
+        )
+
+        self.assertEqual(
+            self.client.get(reverse("bookings:statistics")).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(reverse("rooms:list")).status_code,
+            200,
+        )
+
+        self.client.force_login(self.user)
+        list_res = self.client.get(reverse("bookings:bookings"))
+        self.assertEqual(list_res.status_code, 200)
+        self.assertContains(list_res, f"Бронирование №{booking_a1.pk}")
+        self.assertContains(list_res, f"Бронирование №{booking_a2.pk}")
+        self.assertNotContains(list_res, f"Бронирование №{booking_b.pk}")
+
+        all_res = self.client.get(f"{reverse('bookings:bookings')}?status=all")
+        self.assertNotContains(all_res, f"Бронирование №{booking_b.pk}")
+
+        foreign_detail = self.client.get(
+            reverse("bookings:detail", args=[booking_b.pk])
+        )
+        self.assertEqual(foreign_detail.status_code, 404)
+
+        foreign_edit_get = self.client.get(
+            reverse("bookings:booking_update", args=[booking_b.pk])
+        )
+        self.assertEqual(foreign_edit_get.status_code, 404)
+
+        foreign_edit_post = self.client.post(
+            reverse("bookings:booking_update", args=[booking_b.pk]),
+            {
+                "room": self.room.pk,
+                "booking_date": (today + timedelta(days=11)).isoformat(),
+                "duration_hours": "2.0",
+            },
+        )
+        self.assertEqual(foreign_edit_post.status_code, 404)
+
+        foreign_cancel = self.client.post(
+            reverse("bookings:booking_cancel", args=[booking_b.pk])
+        )
+        self.assertEqual(foreign_cancel.status_code, 404)
+        booking_b.refresh_from_db()
+        self.assertEqual(booking_b.status, Booking.Status.ACTIVE)
+
     def test_pr13_cbv_and_datamixin_architecture(self):
         from django.urls import resolve
         from django.views.generic import (
@@ -524,21 +642,30 @@ class BookingFormsTests(TestCase):
         from rooms.views import RoomDetailView
 
         self.assertTrue(issubclass(HomePageView, TemplateView))
+        self.assertTrue(issubclass(BookingListView, LoginRequiredMixin))
         self.assertTrue(issubclass(BookingListView, DataMixin))
         self.assertTrue(issubclass(BookingListView, ListView))
+        self.assertTrue(issubclass(BookingDetailView, LoginRequiredMixin))
         self.assertTrue(issubclass(BookingDetailView, DataMixin))
         self.assertTrue(issubclass(BookingDetailView, DetailView))
+        self.assertTrue(issubclass(BookingCreateView, LoginRequiredMixin))
         self.assertTrue(issubclass(BookingCreateView, DataMixin))
         self.assertTrue(issubclass(BookingCreateView, CreateView))
+        self.assertTrue(issubclass(BookingUpdateView, LoginRequiredMixin))
         self.assertTrue(issubclass(BookingUpdateView, DataMixin))
         self.assertTrue(issubclass(BookingUpdateView, UpdateView))
         self.assertTrue(issubclass(RoomDetailView, DataMixin))
         self.assertTrue(issubclass(RoomDetailView, DetailView))
 
-        self.assertEqual(BookingListView.__mro__[1], DataMixin)
-        self.assertEqual(BookingDetailView.__mro__[1], DataMixin)
-        self.assertEqual(BookingCreateView.__mro__[1], DataMixin)
-        self.assertEqual(BookingUpdateView.__mro__[1], DataMixin)
+        for view_cls, base_cls in (
+            (BookingListView, ListView),
+            (BookingDetailView, DetailView),
+            (BookingCreateView, CreateView),
+            (BookingUpdateView, UpdateView),
+        ):
+            mro = view_cls.__mro__
+            self.assertEqual(mro[1], LoginRequiredMixin)
+            self.assertLess(mro.index(DataMixin), mro.index(base_cls))
         self.assertEqual(RoomDetailView.__mro__[1], DataMixin)
 
         self.assertEqual(resolve("/").func.view_class, HomePageView)
@@ -561,6 +688,7 @@ class BookingFormsTests(TestCase):
         self.assertEqual(BookingListView.paginate_by, 5)
         self.assertTrue(BookingListView.allow_empty)
 
+        self.client.force_login(self.user)
         empty_res = self.client.get(
             "/bookings/?search=несуществующий_прибор_xyz"
         )

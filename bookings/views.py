@@ -1,3 +1,5 @@
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Avg, Count, F, Max, Min, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
@@ -8,12 +10,11 @@ from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from bookings.models import Booking
 from roomly.utils import DataMixin
 from rooms.models import Room
-from users.models import User
 
 from .forms import BookingFilterForm, BookingForm
 
 
-class BookingListView(DataMixin, ListView):
+class BookingListView(LoginRequiredMixin, DataMixin, ListView):
     model = Booking
     template_name = "bookings/booking_list.html"
     context_object_name = "bookings"
@@ -37,7 +38,6 @@ class BookingListView(DataMixin, ListView):
 
         booking_date = None
         room_id = None
-        user_id = None
         role = ""
         status_param = Booking.Status.ACTIVE
         search = ""
@@ -48,9 +48,7 @@ class BookingListView(DataMixin, ListView):
             if filter_valid:
                 booking_date = self.filter_form.cleaned_data.get("date")
                 selected_room = self.filter_form.cleaned_data.get("room")
-                selected_user = self.filter_form.cleaned_data.get("user")
                 room_id = selected_room.pk if selected_room else None
-                user_id = selected_user.pk if selected_user else None
                 role = self.filter_form.cleaned_data.get("role") or ""
                 status_param = (
                     self.filter_form.cleaned_data.get("status")
@@ -74,13 +72,13 @@ class BookingListView(DataMixin, ListView):
         else:
             bookings_data = Booking.objects.active()
 
+        bookings_data = bookings_data.filter(user=self.request.user)
+
         if filter_valid:
             if booking_date:
                 bookings_data = bookings_data.for_date(booking_date)
             if room_id:
                 bookings_data = bookings_data.filter(room_id=room_id)
-            if user_id:
-                bookings_data = bookings_data.filter(user_id=user_id)
             if role:
                 bookings_data = bookings_data.filter(user__role=role)
             if search:
@@ -99,7 +97,6 @@ class BookingListView(DataMixin, ListView):
         sort_fields = {
             "date": "booking_date",
             "room": "room__name",
-            "user": "user__name",
             "cost": "-cost",
         }
         sort_field = sort_fields.get(sort, "booking_date")
@@ -107,6 +104,7 @@ class BookingListView(DataMixin, ListView):
 
         return bookings_data.values(
             "id",
+            "user_id",
             "booking_date",
             "room_name",
             "capacity",
@@ -127,14 +125,16 @@ class BookingListView(DataMixin, ListView):
         return context
 
 
-class BookingDetailView(DataMixin, DetailView):
+class BookingDetailView(LoginRequiredMixin, DataMixin, DetailView):
     model = Booking
     template_name = "bookings/booking_detail.html"
     context_object_name = "booking"
     pk_url_kwarg = "booking_id"
 
     def get_queryset(self):
-        return Booking.objects.select_related("room", "user")
+        return Booking.objects.filter(
+            user=self.request.user
+        ).select_related("room", "user")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -144,7 +144,7 @@ class BookingDetailView(DataMixin, DetailView):
         )
 
 
-class BookingCreateView(DataMixin, CreateView):
+class BookingCreateView(LoginRequiredMixin, DataMixin, CreateView):
     model = Booking
     form_class = BookingForm
     template_name = "bookings/booking_form.html"
@@ -157,47 +157,7 @@ class BookingCreateView(DataMixin, CreateView):
         initial["booking_date"] = timezone.localdate()
         return initial
 
-    def _get_booking_user(self):
-        auth_user = self.request.user
-        if not auth_user.is_authenticated:
-            return None
-
-        email = (getattr(auth_user, "email", "") or "").strip()
-        if email:
-            existing = User.objects.filter(email__iexact=email).first()
-            if existing:
-                return existing
-
-        full_name = auth_user.get_full_name().strip()
-        display_name = full_name or auth_user.get_username()
-        existing_by_name = User.objects.filter(
-            name__iexact=display_name
-        ).first()
-        if existing_by_name:
-            return existing_by_name
-
-        fallback_email = email or f"{auth_user.get_username()}@roomly.local"
-        domain_user, _ = User.objects.get_or_create(
-            email=fallback_email,
-            defaults={
-                "name": display_name,
-                "role": (
-                    User.ROLE_STAFF
-                    if auth_user.is_staff
-                    else User.ROLE_STUDENT
-                ),
-            },
-        )
-        return domain_user
-
     def form_valid(self, form):
-        if not self.request.user.is_authenticated:
-            form.add_error(
-                None,
-                "Для создания бронирования необходимо войти в систему.",
-            )
-            return self.form_invalid(form)
-
         room = form.cleaned_data["room"]
         booking_date = form.cleaned_data["booking_date"]
         is_booked = Booking.objects.active().filter(
@@ -211,7 +171,7 @@ class BookingCreateView(DataMixin, CreateView):
             )
             return self.form_invalid(form)
 
-        form.instance.user = self._get_booking_user()
+        form.instance.user = self.request.user
         form.instance.cost = round(
             room.hourly_rate * form.instance.duration_hours,
             2,
@@ -219,7 +179,7 @@ class BookingCreateView(DataMixin, CreateView):
         return super().form_valid(form)
 
 
-class BookingUpdateView(DataMixin, UpdateView):
+class BookingUpdateView(LoginRequiredMixin, DataMixin, UpdateView):
     model = Booking
     form_class = BookingForm
     template_name = "bookings/booking_form.html"
@@ -229,7 +189,7 @@ class BookingUpdateView(DataMixin, UpdateView):
     title_page = "Редактирование бронирования"
 
     def get_queryset(self):
-        return Booking.objects.active()
+        return Booking.objects.active().filter(user=self.request.user)
 
     def form_valid(self, form):
         room = form.cleaned_data["room"]
@@ -254,11 +214,13 @@ class BookingUpdateView(DataMixin, UpdateView):
         return super().form_valid(form)
 
 
+@login_required
 @require_POST
 def booking_cancel(request, booking_id: int):
     booking = get_object_or_404(
         Booking.objects.active(),
         pk=booking_id,
+        user=request.user,
     )
     booking.cancel()
     return redirect("bookings:bookings")

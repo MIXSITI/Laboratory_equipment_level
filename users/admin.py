@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin
 
 from bookings.models import Booking
 
@@ -17,19 +18,54 @@ class UserBookingInline(admin.TabularInline):
 
 
 @admin.register(User)
-class UserAdmin(admin.ModelAdmin):
+class CustomUserAdmin(UserAdmin):
     list_display = (
         "id",
+        "username",
         "name",
         "email",
         "role",
         "access_level",
         "briefing_passed",
+        "is_staff",
+        "is_active",
     )
-    list_display_links = ("name",)
-    search_fields = ("name", "email")
-    list_filter = ("role", "access_level", "briefing_passed")
+    list_display_links = ("id", "name")
+    search_fields = ("username", "name", "email")
+    list_filter = (
+        "role",
+        "access_level",
+        "briefing_passed",
+        "is_staff",
+        "is_active",
+    )
     ordering = ("name",)
     list_per_page = 20
-    readonly_fields = ("id",)
     inlines = (UserBookingInline,)
+    fieldsets = UserAdmin.fieldsets + (
+        (
+            "Дополнительная информация",
+            {
+                "fields": (
+                    "name",
+                    "role",
+                    "access_level",
+                    "briefing_passed",
+                ),
+            },
+        ),
+    )
+    add_fieldsets = UserAdmin.add_fieldsets + (
+        (
+            "Дополнительная информация",
+            {
+                "fields": (
+                    "name",
+                    "email",
+                    "role",
+                    "access_level",
+                    "briefing_passed",
+                ),
+            },
+        ),
+    )

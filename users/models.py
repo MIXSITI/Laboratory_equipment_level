@@ -1,8 +1,9 @@
+from django.contrib.auth.models import AbstractUser
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
-class User(models.Model):
+class User(AbstractUser):
     ROLE_STUDENT = "студент"
     ROLE_STAFF = "сотрудник"
     ROLE_CHOICES = [
@@ -11,11 +12,8 @@ class User(models.Model):
     ]
 
     name = models.CharField(
-        max_length=200,
-        verbose_name="Имя пользователя",
-    )
-    email = models.EmailField(
-        verbose_name="Электронная почта",
+        max_length=150,
+        verbose_name="Имя",
     )
     role = models.CharField(
         max_length=50,
@@ -33,6 +31,8 @@ class User(models.Model):
         verbose_name="Инструктаж пройден",
     )
 
+    REQUIRED_FIELDS = ["email", "name"]
+
     def has_access(self, required_level: int) -> bool:
         if not self.briefing_passed:
             return False
@@ -42,7 +42,7 @@ class User(models.Model):
         return self.role.strip().lower() == self.ROLE_STUDENT
 
     def __str__(self) -> str:
-        return self.name
+        return self.name or self.username
 
     class Meta:
         ordering = ["name"]

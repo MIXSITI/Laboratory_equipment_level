@@ -17,7 +17,9 @@ class HomepageTests(TestCase):
             capacity=30,
             hourly_rate=1200.0,
         )
-        user = User.objects.create(
+        user = User.objects.create_user(
+            username="ivanov",
+            password="StudentPassword123!",
             name="Иванов Алексей Сергеевич",
             email="ivanov@edu.mirea.ru",
         )
