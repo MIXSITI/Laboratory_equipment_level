@@ -143,9 +143,24 @@ class BookingForm(forms.ModelForm):
     def clean(self):
         cleaned_data = super().clean()
         room = cleaned_data.get("room")
+        booking_date = cleaned_data.get("booking_date")
+
         if room and not room.is_ready:
             raise ValidationError(
                 f"Ресурс «{room.name}» недоступен: "
                 f"{room.check_readiness().lower()}."
             )
+
+        if room and booking_date:
+            bookings = Booking.objects.active().filter(
+                room=room,
+                booking_date=booking_date,
+            )
+            if self.instance.pk:
+                bookings = bookings.exclude(pk=self.instance.pk)
+            if bookings.exists():
+                raise ValidationError(
+                    "Выбранное помещение уже забронировано на эту дату."
+                )
+
         return cleaned_data
