@@ -447,3 +447,229 @@ def test_roomly_operators_group_permissions(client, room):
     )
     delete_res = client.get(f"/admin/rooms/room/{room.pk}/delete/")
     assert delete_res.status_code == 403
+
+
+def test_user_sees_only_own_bookings(
+    authenticated_client,
+    user,
+    another_user,
+    room,
+    another_room,
+):
+    """Проверяет отображение только двух своих бронирований без чужого."""
+    own_1 = Booking.objects.create(
+        booking_date=timezone.localdate() + timedelta(days=1),
+        room=room,
+        user=user,
+        status=Booking.Status.ACTIVE,
+    )
+    own_2 = Booking.objects.create(
+        booking_date=timezone.localdate() + timedelta(days=2),
+        room=another_room,
+        user=user,
+        status=Booking.Status.ACTIVE,
+    )
+    foreign = Booking.objects.create(
+        booking_date=timezone.localdate() + timedelta(days=3),
+        room=room,
+        user=another_user,
+        status=Booking.Status.ACTIVE,
+    )
+
+    response = authenticated_client.get(reverse("bookings:bookings"))
+    assert response.status_code == 200
+    bookings = response.context["bookings"]
+    booking_ids = [item["id"] for item in bookings]
+    assert len(bookings) == 2
+    assert own_1.pk in booking_ids
+    assert own_2.pk in booking_ids
+    assert foreign.pk not in booking_ids
+
+
+def test_user_cannot_open_another_users_booking(
+    authenticated_client,
+    booking,
+    another_user_booking,
+):
+    """Проверяет доступ к своему бронированию и 404 для чужого."""
+    own_response = authenticated_client.get(
+        reverse("bookings:detail", kwargs={"booking_id": booking.pk})
+    )
+    assert own_response.status_code == 200
+
+    foreign_response = authenticated_client.get(
+        reverse(
+            "bookings:detail",
+            kwargs={"booking_id": another_user_booking.pk},
+        )
+    )
+    assert foreign_response.status_code == 404
+
+
+def test_user_cannot_edit_another_users_booking(
+    authenticated_client,
+    another_user_booking,
+    another_room,
+):
+    """Проверяет запрет редактирования чужого бронирования."""
+    original_room = another_user_booking.room
+    original_date = another_user_booking.booking_date
+    original_status = another_user_booking.status
+    edit_url = reverse(
+        "bookings:booking_update",
+        kwargs={"booking_id": another_user_booking.pk},
+    )
+
+    get_response = authenticated_client.get(edit_url)
+    assert get_response.status_code == 404
+
+    post_response = authenticated_client.post(
+        edit_url,
+        {
+            "room": another_room.pk,
+            "booking_date": (original_date + timedelta(days=5)).isoformat(),
+            "duration_hours": "2.0",
+        },
+    )
+    assert post_response.status_code == 404
+
+    another_user_booking.refresh_from_db()
+    assert another_user_booking.room == original_room
+    assert another_user_booking.booking_date == original_date
+    assert another_user_booking.status == original_status
+
+
+def test_user_cannot_cancel_another_users_booking(
+    authenticated_client,
+    another_user_booking,
+):
+    """Проверяет запрет отмены чужого бронирования."""
+    response = authenticated_client.post(
+        reverse(
+            "bookings:booking_cancel",
+            kwargs={"booking_id": another_user_booking.pk},
+        )
+    )
+    another_user_booking.refresh_from_db()
+    assert response.status_code == 404
+    assert another_user_booking.status == Booking.Status.ACTIVE
+
+
+def test_anonymous_user_cannot_open_bookings(client):
+    """Проверяет запрет просмотра списка бронирований без авторизации."""
+    url = reverse("bookings:bookings")
+    response = client.get(url)
+    assert response.status_code == 302
+    assert response.url.startswith("/users/login/")
+
+
+def test_anonymous_user_cannot_open_booking_detail(client, booking):
+    """Проверяет запрет просмотра бронирования без авторизации."""
+    url = reverse("bookings:detail", kwargs={"booking_id": booking.pk})
+    response = client.get(url)
+    assert response.status_code == 302
+    assert response.url.startswith("/users/login/")
+
+
+def test_anonymous_user_redirected_from_booking_mutations(client, booking):
+    """Проверяет редирект анонимного пользователя при изменении и отмене."""
+    for url in (
+        reverse("bookings:booking_create"),
+        reverse("bookings:booking_update", kwargs={"booking_id": booking.pk}),
+    ):
+        res = client.get(url)
+        assert res.status_code == 302
+        assert res.url.startswith("/users/login/")
+
+    cancel_res = client.post(
+        reverse("bookings:booking_cancel", kwargs={"booking_id": booking.pk})
+    )
+    assert cancel_res.status_code == 302
+    assert cancel_res.url.startswith("/users/login/")
+
+
+def test_booking_cancel_allowed_http_methods(authenticated_client, booking):
+    """Проверяет допустимые HTTP-методы для отмены бронирования."""
+    cancel_url = reverse(
+        "bookings:booking_cancel",
+        kwargs={"booking_id": booking.pk},
+    )
+
+    get_response = authenticated_client.get(cancel_url)
+    assert get_response.status_code == 405
+    booking.refresh_from_db()
+    assert booking.status == Booking.Status.ACTIVE
+
+    post_response = authenticated_client.post(cancel_url)
+    assert post_response.status_code == 302
+    assert post_response.url == reverse("bookings:bookings")
+    booking.refresh_from_db()
+    assert booking.status == Booking.Status.CANCELLED
+
+
+def test_cannot_cancel_cancelled_or_completed_booking(
+    authenticated_client,
+    cancelled_booking,
+    completed_booking,
+):
+    """Проверяет запрет повторной отмены отменённого и завершённого заказа."""
+    res_cancelled = authenticated_client.post(
+        reverse(
+            "bookings:booking_cancel",
+            kwargs={"booking_id": cancelled_booking.pk},
+        )
+    )
+    assert res_cancelled.status_code == 404
+    cancelled_booking.refresh_from_db()
+    assert cancelled_booking.status == Booking.Status.CANCELLED
+
+    res_completed = authenticated_client.post(
+        reverse(
+            "bookings:booking_cancel",
+            kwargs={"booking_id": completed_booking.pk},
+        )
+    )
+    assert res_completed.status_code == 404
+    completed_booking.refresh_from_db()
+    assert completed_booking.status == Booking.Status.COMPLETED
+
+
+def test_user_can_update_own_booking_and_preserve_integrity(
+    authenticated_client,
+    user,
+    booking,
+    another_room,
+):
+    """Проверяет редактирование своего бронирования и целостность данных."""
+    new_date = booking.booking_date + timedelta(days=4)
+    edit_url = reverse(
+        "bookings:booking_update",
+        kwargs={"booking_id": booking.pk},
+    )
+
+    get_edit = authenticated_client.get(edit_url)
+    assert get_edit.status_code == 200
+    assert f"Редактирование бронирования №{booking.pk}" in (
+        get_edit.content.decode("utf-8")
+    )
+
+    post_edit = authenticated_client.post(
+        edit_url,
+        {
+            "room": another_room.pk,
+            "booking_date": new_date.isoformat(),
+            "duration_hours": "3.0",
+            "notes": "Обновлённое бронирование",
+        },
+    )
+    assert post_edit.status_code == 302
+    assert post_edit.url == reverse("bookings:bookings")
+
+    booking.refresh_from_db()
+    assert booking.room == another_room
+    assert booking.booking_date == new_date
+    assert booking.duration_hours == 3.0
+    assert booking.cost == 2400.0
+    assert booking.notes == "Обновлённое бронирование"
+    assert booking.user == user
+    assert Booking.objects.count() == 1
